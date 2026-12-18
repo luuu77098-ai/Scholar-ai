@@ -2,7 +2,13 @@ name: Build ScholarAI APK
 
 on:
   push:
+    branches:
+      - '**'
   workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -10,6 +16,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -23,20 +30,20 @@ jobs:
 
       - name: Setup Android SDK
         run: |
-          set +o pipefail
+          set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
           fi
 
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
             echo "Downloading Android command-line tools..."
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -sSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
             unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-extracted
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/cmdline-tools-extracted/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -44,61 +51,125 @@ jobs:
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           fi
 
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          set -o pipefail
+
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36.1"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;36.1.0" || "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;36.0.0" || true
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Verify Firebase config files
+      - name: Verify and restore Firebase config
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          RECAPTCHA_SITE_KEY: ${{ secrets.RECAPTCHA_SITE_KEY }}
         run: |
+          set -euo pipefail
+
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          fi
-          if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json! Upload app/google-services.json to your GitHub repo or add its contents as the GOOGLE_SERVICES_JSON repository secret."
-            exit 1
-          fi
-          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
-            echo "::warning::app/src/main/res/values/firebase_applet_config.xml is missing; Release App Check reCAPTCHA key will not be found."
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
-      - name: Prepare release signing keystore for CI
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json! Push app/google-services.json to your GitHub repo or save its JSON inside Settings -> Secrets -> Actions as GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          pkgs = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in data.get("client", [])
+          ]
+          if "com.aistudio.scholarai.k7m2xp" not in pkgs:
+              print(f"::error::google-services.json package names {pkgs} do not match com.aistudio.scholarai.k7m2xp", file=sys.stderr)
+              sys.exit(1)
+          print("Verified app/google-services.json for com.aistudio.scholarai.k7m2xp")
+          PY
+
+          CONFIG_XML="app/src/main/res/values/firebase_applet_config.xml"
+          if [ ! -f "$CONFIG_XML" ] && [ -n "$RECAPTCHA_SITE_KEY" ]; then
+            mkdir -p "$(dirname "$CONFIG_XML")"
+            python3 - "$CONFIG_XML" <<'PY'
+          import os, sys, xml.sax.saxutils as sx
+          path = sys.argv[1]
+          key = sx.escape(os.environ["RECAPTCHA_SITE_KEY"].strip())
+          with open(path, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8" standalone="no"?>\n')
+              f.write(f'<resources>\n    <string name="recaptcha_site_key" translatable="false">{key}</string>\n</resources>\n')
+          PY
+          fi
+
+          if [ -f "$CONFIG_XML" ]; then
+            echo "RECAPTCHA_STATUS=OK" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Missing $CONFIG_XML — Release App Check reCAPTCHA key will be absent until you push that file or set the RECAPTCHA_SITE_KEY secret."
+            echo "RECAPTCHA_STATUS=MISSING" >> "$GITHUB_ENV"
+          fi
+
+      - name: Prepare release signing keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          INPUT_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          INPUT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           KEYSTORE_FILE="/tmp/ci-upload-key.jks"
+          STORE_PASS="${INPUT_STORE_PASSWORD:-scholarai_release}"
+          KEY_PASS="${INPUT_KEY_PASSWORD:-scholarai_release}"
+
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+            echo "KEYSTORE_MODE=CUSTOM_SECRET" >> "$GITHUB_ENV"
           else
-            keytool -genkeypair -v \
+            rm -f "$KEYSTORE_FILE"
+            keytool -genkeypair -noprompt \
               -keystore "$KEYSTORE_FILE" \
-              -storepass "${{ secrets.STORE_PASSWORD || 'scholarai_release' }}" \
+              -storepass "$STORE_PASS" \
               -alias upload \
-              -keypass "${{ secrets.KEY_PASSWORD || 'scholarai_release' }}" \
+              -keypass "$KEY_PASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=ScholarAI,O=ScholarAI,C=US"
+            echo "KEYSTORE_MODE=CI_TEMPORARY" >> "$GITHUB_ENV"
           fi
+
+          test -s "$KEYSTORE_FILE"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
 
       - name: Build Release APK
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'scholarai_release' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'scholarai_release' }}
-        run: gradle assembleRelease --no-daemon
+        run: |
+          set -euo pipefail
+          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+          "$GRADLE_CMD" assembleRelease --no-daemon --stacktrace
+
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$SRC_APK"
+          cp "$SRC_APK" app/build/outputs/apk/release/ScholarAI.apk
+          APK_SIZE="$(du -h app/build/outputs/apk/release/ScholarAI.apk | cut -f1)"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ScholarAI-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/ScholarAI.apk
           if-no-files-found: error
+          retention-days: 30
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -106,7 +177,27 @@ jobs:
         with:
           tag_name: latest-apk
           name: ScholarAI Latest APK
-          body: Direct Release APK download generated automatically by GitHub Actions (with Firebase config verified).
-          make_latest: true
+          body: |
+            Automated Release APK build from GitHub Actions.
+            - File: `ScholarAI.apk` (${{ env.APK_SIZE }})
+            - Package: `com.aistudio.scholarai.k7m2xp`
+            - Firebase config verified: `app/google-services.json`
+            - reCAPTCHA App Check config: `${{ env.RECAPTCHA_STATUS }}`
+            - Signing mode: `${{ env.KEYSTORE_MODE }}`
+            *(Note: If updating from an APK built with a different temporary keystore, uninstall the previous version first.)*
+          make_latest: "true"
           fail_on_unmatched_files: true
-          files: app/build/outputs/apk/release/app-release.apk
+          files: app/build/outputs/apk/release/ScholarAI.apk
+
+      - name: Write Build Summary
+        run: |
+          {
+            echo "## ScholarAI APK Build Complete"
+            echo ""
+            echo "- **APK File:** \`ScholarAI.apk\` (**${APK_SIZE}**)"
+            echo "- **Firebase \`google-services.json\`:** Verified"
+            echo "- **Release App Check (\`firebase_applet_config.xml\`):** ${RECAPTCHA_STATUS}"
+            echo "- **Signing Mode:** ${KEYSTORE_MODE}"
+            echo ""
+            echo "Download from **Releases → ScholarAI Latest APK** or from **Artifacts → ScholarAI-release-apk** below."
+          } >> "$GITHUB_STEP_SUMMARY"
