@@ -113,6 +113,24 @@ jobs:
             echo "RECAPTCHA_STATUS=MISSING" >> "$GITHUB_ENV"
           fi
 
+      - name: Check signing secrets
+        id: check_secrets
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "has_custom=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_custom=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache automatic CI signing keystore
+        if: steps.check_secrets.outputs.has_custom == 'false'
+        uses: actions/cache@v4
+        with:
+          path: ~/.scholarai-ci/upload-key.jks
+          key: scholarai-ci-upload-key-v1
+
       - name: Prepare release signing keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -120,25 +138,36 @@ jobs:
           INPUT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          KEYSTORE_FILE="/tmp/ci-upload-key.jks"
-          STORE_PASS="${INPUT_STORE_PASSWORD:-scholarai_release}"
-          KEY_PASS="${INPUT_KEY_PASSWORD:-scholarai_release}"
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            if [ -z "$INPUT_STORE_PASSWORD" ]; then
+              echo "::error::RELEASE_KEYSTORE_BASE64 is set, but STORE_PASSWORD secret is missing."
+              exit 1
+            fi
+            KEYSTORE_FILE="/tmp/ci-upload-key.jks"
+            STORE_PASS="$INPUT_STORE_PASSWORD"
+            KEY_PASS="${INPUT_KEY_PASSWORD:-$STORE_PASS}"
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
             echo "KEYSTORE_MODE=CUSTOM_SECRET" >> "$GITHUB_ENV"
           else
-            rm -f "$KEYSTORE_FILE"
-            keytool -genkeypair -noprompt \
-              -keystore "$KEYSTORE_FILE" \
-              -storepass "$STORE_PASS" \
-              -alias upload \
-              -keypass "$KEY_PASS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=ScholarAI,O=ScholarAI,C=US"
-            echo "KEYSTORE_MODE=CI_TEMPORARY" >> "$GITHUB_ENV"
+            KEYSTORE_FILE="$HOME/.scholarai-ci/upload-key.jks"
+            STORE_PASS="scholarai_release"
+            KEY_PASS="scholarai_release"
+            mkdir -p "$(dirname "$KEYSTORE_FILE")"
+            if [ -s "$KEYSTORE_FILE" ]; then
+              echo "KEYSTORE_MODE=AUTO_CACHED" >> "$GITHUB_ENV"
+            else
+              keytool -genkeypair -noprompt \
+                -keystore "$KEYSTORE_FILE" \
+                -storepass "$STORE_PASS" \
+                -alias upload \
+                -keypass "$KEY_PASS" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=ScholarAI,O=ScholarAI,C=US"
+              echo "KEYSTORE_MODE=AUTO_GENERATED" >> "$GITHUB_ENV"
+            fi
           fi
 
           test -s "$KEYSTORE_FILE"
