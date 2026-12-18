@@ -63,6 +63,131 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Verify and restore Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          RECAPTCHA_SITE_KEY: ${{ secrets.RECAPTCHA_SITE_KEY }}
+        run: |
+          set -euo pipefail
+
+          TARGET_GS="app/google-services.json"
+
+          if [ ! -f "$TARGET_GS" ]; then
+            for candidate in \
+              "google-services.json" \
+              "app/src/google-services.json" \
+              "app/src/main/google-services.json" \
+              "app/google-services"*.json \
+              "google-services"*.json; do
+              if [ -f "$candidate" ]; then
+                mkdir -p app
+                cp "$candidate" "$TARGET_GS"
+                echo "Found Firebase config at '$candidate' — copied to '$TARGET_GS'."
+                break
+              fi
+            done
+          fi
+
+          if [ ! -f "$TARGET_GS" ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              mkdir -p app
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > "$TARGET_GS"
+              echo "Restored '$TARGET_GS' from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              mkdir -p app
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$TARGET_GS"
+              echo "Restored '$TARGET_GS' from GOOGLE_SERVICES_JSON secret."
+            fi
+          fi
+
+          if [ ! -f "$TARGET_GS" ]; then
+            echo "::error::Missing app/google-services.json! Push app/google-services.json to GitHub, OR add it under Settings -> Secrets and variables -> Actions as GOOGLE_SERVICES_JSON (or Base64 as GOOGLE_SERVICES_JSON_BASE64)."
+            echo "Files currently in app/:"
+            ls -la app/ || true
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path("app/google-services.json")
+          raw = path.read_text(encoding="utf-8-sig").strip()
+          if not raw:
+              print("::error::app/google-services.json is empty.", file=sys.stderr)
+              sys.exit(1)
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"::error::app/google-services.json is not valid JSON: {exc}", file=sys.stderr)
+              sys.exit(1)
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          project_id = data.get("project_info", {}).get("project_id", "<missing>")
+          clients = data.get("client", [])
+          pkgs = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in clients
+          ]
+          expected = "com.aistudio.scholarai.k7m2xp"
+          if expected not in pkgs:
+              print(f"::error::Firebase project '{project_id}' google-services.json has package names {pkgs}, expected '{expected}'.", file=sys.stderr)
+              sys.exit(1)
+          has_key = any(
+              k.get("current_key")
+              for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == expected
+              for k in c.get("api_key", [])
+          )
+          if not has_key:
+              print(f"::error::google-services.json for '{expected}' is missing api_key.current_key.", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified app/google-services.json (project_id={project_id}, package={expected})")
+          PY
+
+          CONFIG_XML="app/src/main/res/values/firebase_applet_config.xml"
+          if [ ! -f "$CONFIG_XML" ]; then
+            for candidate in \
+              "firebase_applet_config.xml" \
+              "app/firebase_applet_config.xml" \
+              "app/src/main/res/firebase_applet_config.xml"; do
+              if [ -f "$candidate" ]; then
+                mkdir -p "$(dirname "$CONFIG_XML")"
+                cp "$candidate" "$CONFIG_XML"
+                echo "Found App Check config at '$candidate' — copied to '$CONFIG_XML'."
+                break
+              fi
+            done
+          fi
+
+          if [ ! -f "$CONFIG_XML" ] && [ -n "$RECAPTCHA_SITE_KEY" ]; then
+            mkdir -p "$(dirname "$CONFIG_XML")"
+            python3 - "$CONFIG_XML" <<'PY'
+          import os, sys, xml.sax.saxutils as sx
+          path = sys.argv[1]
+          key = sx.escape(os.environ["RECAPTCHA_SITE_KEY"].strip())
+          with open(path, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8" standalone="no"?>\n')
+              f.write(f'<resources>\n    <string name="recaptcha_site_key" translatable="false">{key}</string>\n</resources>\n')
+          PY
+            echo "Restored '$CONFIG_XML' from RECAPTCHA_SITE_KEY secret."
+          fi
+
+          if [ -f "$CONFIG_XML" ]; then
+            python3 - "$CONFIG_XML" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          root = ET.parse(path).getroot()
+          keys = [el.text.strip() for el in root.findall("string") if el.attrib.get("name") == "recaptcha_site_key" and el.text]
+          if not keys or not keys[0]:
+              print(f"::error::{path} is missing a non-empty recaptcha_site_key string.", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {path} (recaptcha_site_key present)")
+          PY
+            echo "RECAPTCHA_STATUS=OK" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Missing $CONFIG_XML — Release App Check reCAPTCHA key will be absent until you push that file or set the RECAPTCHA_SITE_KEY secret."
+            echo "RECAPTCHA_STATUS=MISSING" >> "$GITHUB_ENV"
+          fi
+
       - name: Check signing secrets
         id: check_secrets
         env:
@@ -136,6 +261,13 @@ jobs:
           fi
           "$GRADLE_CMD" assembleRelease --no-daemon --stacktrace
 
+          GENERATED_GS="app/build/generated/res/processReleaseGoogleServices/values/values.xml"
+          if [ ! -f "$GENERATED_GS" ] || ! grep -q "google_app_id" "$GENERATED_GS"; then
+            echo "::error::Release APK built without generated Firebase resources ($GENERATED_GS)."
+            exit 1
+          fi
+          echo "Confirmed generated Firebase resources in Release build."
+
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$SRC_APK"
           cp "$SRC_APK" app/build/outputs/apk/release/ScholarAI.apk
@@ -160,6 +292,8 @@ jobs:
             Automated Release APK build from GitHub Actions.
             - File: `ScholarAI.apk` (${{ env.APK_SIZE }})
             - Package: `com.aistudio.scholarai.k7m2xp`
+            - Firebase config (`app/google-services.json`): Verified & compiled
+            - Release App Check (`recaptcha_site_key`): `${{ env.RECAPTCHA_STATUS }}`
             - Signing mode: `${{ env.KEYSTORE_MODE }}`
             *(Note: If updating from an APK built with a different temporary keystore, uninstall the previous version first.)*
           make_latest: "true"
@@ -172,6 +306,8 @@ jobs:
             echo "## ScholarAI APK Build Complete"
             echo ""
             echo "- **APK File:** \`ScholarAI.apk\` (**${APK_SIZE}**)"
+            echo "- **Firebase \`google-services.json\`:** Verified & compiled"
+            echo "- **Release App Check (\`firebase_applet_config.xml\`):** ${RECAPTCHA_STATUS}"
             echo "- **Signing Mode:** ${KEYSTORE_MODE}"
             echo ""
             echo "Download from **Releases → ScholarAI Latest APK** or from **Artifacts → ScholarAI-release-apk** below."
