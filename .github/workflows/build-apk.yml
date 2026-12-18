@@ -66,34 +66,98 @@ jobs:
       - name: Verify and restore Firebase config
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           RECAPTCHA_SITE_KEY: ${{ secrets.RECAPTCHA_SITE_KEY }}
         run: |
           set -euo pipefail
 
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          TARGET_GS="app/google-services.json"
+
+          if [ ! -f "$TARGET_GS" ]; then
+            for candidate in \
+              "google-services.json" \
+              "app/src/google-services.json" \
+              "app/src/main/google-services.json" \
+              "app/google-services"*.json \
+              "google-services"*.json; do
+              if [ -f "$candidate" ]; then
+                mkdir -p app
+                cp "$candidate" "$TARGET_GS"
+                echo "Found Firebase config at '$candidate' — copied to '$TARGET_GS'."
+                break
+              fi
+            done
           fi
 
-          if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json! Push app/google-services.json to your GitHub repo or save its JSON inside Settings -> Secrets -> Actions as GOOGLE_SERVICES_JSON."
+          if [ ! -f "$TARGET_GS" ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              mkdir -p app
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > "$TARGET_GS"
+              echo "Restored '$TARGET_GS' from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              mkdir -p app
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$TARGET_GS"
+              echo "Restored '$TARGET_GS' from GOOGLE_SERVICES_JSON secret."
+            fi
+          fi
+
+          if [ ! -f "$TARGET_GS" ]; then
+            echo "::error::Missing app/google-services.json! Push app/google-services.json to GitHub, OR add its content under Settings -> Secrets and variables -> Actions as GOOGLE_SERVICES_JSON (or Base64 as GOOGLE_SERVICES_JSON_BASE64)."
+            echo "Files currently in app/:"
+            ls -la app/ || true
             exit 1
           fi
 
           python3 - <<'PY'
-          import json, sys
-          with open("app/google-services.json", "r", encoding="utf-8") as f:
-              data = json.load(f)
+          import json, pathlib, sys
+          path = pathlib.Path("app/google-services.json")
+          raw = path.read_text(encoding="utf-8-sig").strip()
+          if not raw:
+              print("::error::app/google-services.json is empty.", file=sys.stderr)
+              sys.exit(1)
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"::error::app/google-services.json is not valid JSON: {exc}", file=sys.stderr)
+              sys.exit(1)
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          project_id = data.get("project_info", {}).get("project_id", "<missing>")
+          clients = data.get("client", [])
           pkgs = [
               c.get("client_info", {}).get("android_client_info", {}).get("package_name")
-              for c in data.get("client", [])
+              for c in clients
           ]
-          if "com.aistudio.scholarai.k7m2xp" not in pkgs:
-              print(f"::error::google-services.json package names {pkgs} do not match com.aistudio.scholarai.k7m2xp", file=sys.stderr)
+          expected = "com.aistudio.scholarai.k7m2xp"
+          if expected not in pkgs:
+              print(f"::error::Firebase project '{project_id}' google-services.json has package names {pkgs}, expected '{expected}'.", file=sys.stderr)
               sys.exit(1)
-          print("Verified app/google-services.json for com.aistudio.scholarai.k7m2xp")
+          has_key = any(
+              k.get("current_key")
+              for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == expected
+              for k in c.get("api_key", [])
+          )
+          if not has_key:
+              print(f"::error::google-services.json for '{expected}' is missing api_key.current_key.", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified app/google-services.json (project_id={project_id}, package={expected})")
           PY
 
           CONFIG_XML="app/src/main/res/values/firebase_applet_config.xml"
+          if [ ! -f "$CONFIG_XML" ]; then
+            for candidate in \
+              "firebase_applet_config.xml" \
+              "app/firebase_applet_config.xml" \
+              "app/src/main/res/firebase_applet_config.xml"; do
+              if [ -f "$candidate" ]; then
+                mkdir -p "$(dirname "$CONFIG_XML")"
+                cp "$candidate" "$CONFIG_XML"
+                echo "Found App Check config at '$candidate' — copied to '$CONFIG_XML'."
+                break
+              fi
+            done
+          fi
+
           if [ ! -f "$CONFIG_XML" ] && [ -n "$RECAPTCHA_SITE_KEY" ]; then
             mkdir -p "$(dirname "$CONFIG_XML")"
             python3 - "$CONFIG_XML" <<'PY'
