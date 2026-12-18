@@ -19,7 +19,14 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+            val initialized = FirebaseApp.initializeApp(context)
+            if (initialized == null) {
+                Log.e(
+                    TAG,
+                    "FirebaseApp.initializeApp returned null. Ensure app/google-services.json is present when building the APK."
+                )
+                return
+            }
         }
 
         if (BuildConfig.DEBUG) {

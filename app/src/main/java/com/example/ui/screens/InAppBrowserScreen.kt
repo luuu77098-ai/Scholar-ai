@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.data.SubjectCatalog
+import com.example.localization.LocalAppStrings
 import com.example.model.BookmarkItem
 import com.example.model.SearchEngine
 import com.example.ui.BrowserUiState
@@ -119,6 +120,7 @@ fun InAppBrowserScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val focusManager = LocalFocusManager.current
     var showEngineMenu by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
@@ -275,7 +277,7 @@ fun InAppBrowserScreen(
                     OutlinedTextField(
                         value = browserState.omniboxInput,
                         onValueChange = onOmniboxChange,
-                        placeholder = { Text(stringResource(R.string.browser_omnibox_hint)) },
+                        placeholder = { Text(strings.browserOmniboxHint) },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                         leadingIcon = if (!browserState.showPortalHome && browserState.currentUrl.startsWith("https://")) {
@@ -470,7 +472,7 @@ fun InAppBrowserScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Explain AI",
+                            text = strings.explainAiButton,
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -488,7 +490,7 @@ fun InAppBrowserScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Saved Bookmarks",
+                    text = strings.savedBookmarks,
                     style = MaterialTheme.typography.titleLarge
                 )
                 if (bookmarks.isEmpty()) {
@@ -563,6 +565,7 @@ private fun ResearchPortalHome(
     onRemoveBookmark: (String) -> Unit,
     onClearRecentSearches: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -602,13 +605,13 @@ private fun ResearchPortalHome(
                                 .padding(16.dp)
                         ) {
                             Text(
-                                text = "In-App Search Engine",
+                                text = strings.browserPortalTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Research articles, encyclopedias, and simulations without leaving ScholarAI.",
+                                text = strings.browserPortalSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -622,14 +625,14 @@ private fun ResearchPortalHome(
                         OutlinedTextField(
                             value = portalQuery,
                             onValueChange = onPortalQueryChange,
-                            placeholder = { Text("Search ${searchEngine.label} or type a URL…") },
+                            placeholder = { Text(strings.browserOmniboxHint) },
                             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                             trailingIcon = {
                                 TextButton(
                                     onClick = { onSubmitSearch(portalQuery) },
                                     enabled = portalQuery.isNotBlank()
                                 ) {
-                                    Text("Search")
+                                    Text(strings.searchWeb)
                                 }
                             },
                             singleLine = true,
@@ -672,11 +675,11 @@ private fun ResearchPortalHome(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Recent Searches",
+                            text = strings.recentSearches,
                             style = MaterialTheme.typography.titleMedium
                         )
                         TextButton(onClick = onClearRecentSearches) {
-                            Text("Clear")
+                            Text(strings.clearLabel)
                         }
                     }
                     Row(
@@ -707,7 +710,7 @@ private fun ResearchPortalHome(
         // Academic Research Directory
         item {
             Text(
-                text = "Academic Research Directory",
+                text = strings.researchDirectory,
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -747,7 +750,7 @@ private fun ResearchPortalHome(
         if (bookmarks.isNotEmpty()) {
             item {
                 Text(
-                    text = "Saved Bookmarks",
+                    text = strings.savedBookmarks,
                     style = MaterialTheme.typography.titleMedium
                 )
             }

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,9 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TravelExplore
@@ -66,27 +69,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SubjectCatalog
+import com.example.localization.LocalAppStrings
 import com.example.model.AcademicSubject
 import com.example.model.GradeLevel
+import com.example.model.StudentAccount
 import com.example.model.SubjectCategory
 import com.example.ui.components.subjectIconFor
 
 @Composable
 fun SubjectsHomeScreen(
+    account: StudentAccount,
     selectedCategory: SubjectCategory?,
     searchQuery: String,
     gradeLevel: GradeLevel,
     exploredSubjectIds: Set<String>,
+    examsTakenCount: Int,
+    averageExamScore: Int,
     onCategorySelected: (SubjectCategory?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onGradeLevelSelected: (GradeLevel) -> Unit,
     onSubjectClick: (AcademicSubject) -> Unit,
     onOpenTeacher: () -> Unit,
+    onOpenExams: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onOpenLanguagePicker: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSearchInBrowser: (String) -> Unit,
     onAskTeacherDirect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val filteredSubjects = remember(selectedCategory, searchQuery) {
         val q = searchQuery.trim().lowercase()
         SubjectCatalog.allSubjects.filter { subject ->
@@ -108,7 +120,7 @@ fun SubjectsHomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Editorial Top Greeting + Grade Level Picker
+        // Editorial Top Greeting + Language + Profile Avatar
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -117,54 +129,77 @@ fun SubjectsHomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "${strings.greetingPrefix} ${account.name}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${SubjectCatalog.allSubjects.size} subjects • ${exploredSubjectIds.size} explored",
+                        text = "${SubjectCatalog.allSubjects.size} ${strings.subjectsLabel} • ${exploredSubjectIds.size} ${strings.exploredLabel}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Box {
-                    Surface(
-                        onClick = { showGradeMenu = true },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.testTag("grade_level_selector")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = onOpenLanguagePicker,
+                        modifier = Modifier.testTag("home_language_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Icon(
+                            imageVector = Icons.Outlined.Language,
+                            contentDescription = strings.languageLabel,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { showGradeMenu = true },
+                            modifier = Modifier.testTag("grade_level_selector")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.School,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = strings.gradeName(gradeLevel),
+                                tint = MaterialTheme.colorScheme.secondary
                             )
-                            Text(
-                                text = gradeLevel.shortLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showGradeMenu,
+                            onDismissRequest = { showGradeMenu = false }
+                        ) {
+                            GradeLevel.entries.forEach { level ->
+                                DropdownMenuItem(
+                                    text = { Text(strings.gradeName(level)) },
+                                    onClick = {
+                                        onGradeLevelSelected(level)
+                                        showGradeMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = showGradeMenu,
-                        onDismissRequest = { showGradeMenu = false }
+                    Surface(
+                        onClick = onOpenProfile,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("home_profile_button")
                     ) {
-                        GradeLevel.entries.forEach { level ->
-                            DropdownMenuItem(
-                                text = { Text(level.label) },
-                                onClick = {
-                                    onGradeLevelSelected(level)
-                                    showGradeMenu = false
-                                }
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = account.initials,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -175,8 +210,8 @@ fun SubjectsHomeScreen(
         // Hero Sanctuary Banner Card
         item {
             ElevatedCard(
-                shape = MaterialTheme.shapes.large,
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -186,17 +221,17 @@ fun SubjectsHomeScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(196.dp)
+                            .height(210.dp)
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(196.dp)
+                            .height(210.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x330B1B33),
-                                        Color(0xD90E2344)
+                                        Color(0x260B1B33),
+                                        Color(0xE00B2246)
                                     )
                                 )
                             )
@@ -208,26 +243,29 @@ fun SubjectsHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.hero_title),
+                            text = strings.heroTitle,
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = stringResource(R.string.hero_subtitle),
+                            text = strings.heroSubtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = Color.White.copy(alpha = 0.92f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(top = 4.dp)
                         ) {
                             Button(
                                 onClick = onOpenTeacher,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiary,
+                                    containerColor = Color(0xFFD08312),
                                     contentColor = Color.White
                                 ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -240,7 +278,28 @@ fun SubjectsHomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = stringResource(R.string.ask_ai_teacher),
+                                    text = strings.askAiTeacher,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+
+                            Button(
+                                onClick = onOpenExams,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF0E7C7B),
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("hero_exam_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Assignment,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.takeExamCta,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -248,10 +307,10 @@ fun SubjectsHomeScreen(
                             OutlinedButton(
                                 onClick = onOpenBrowser,
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color.White.copy(alpha = 0.16f),
+                                    containerColor = Color.White.copy(alpha = 0.14f),
                                     contentColor = Color.White
                                 ),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier.testTag("hero_browser_button")
                             ) {
@@ -262,7 +321,7 @@ fun SubjectsHomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = stringResource(R.string.research_browser),
+                                    text = strings.researchBrowser,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -272,12 +331,43 @@ fun SubjectsHomeScreen(
             }
         }
 
+        // Student Progress Dashboard Strip
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeStatCard(
+                    value = "${SubjectCatalog.allSubjects.size}",
+                    label = strings.totalSubjectsLabel,
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeStatCard(
+                    value = "$examsTakenCount",
+                    label = strings.examsTakenLabel,
+                    accent = Color(0xFF0E7C7B),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenExams() }
+                )
+                HomeStatCard(
+                    value = "$averageExamScore%",
+                    label = strings.averageScoreLabel,
+                    accent = Color(0xFFD08312),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenExams() }
+                )
+            }
+        }
+
         // Subject & Topic Search Input
         item {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text(stringResource(R.string.search_subjects_hint)) },
+                placeholder = { Text(strings.searchSubjectsHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = {
                     Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
                 },
@@ -314,7 +404,7 @@ fun SubjectsHomeScreen(
                 FilterChip(
                     selected = selectedCategory == null,
                     onClick = { onCategorySelected(null) },
-                    label = { Text(stringResource(R.string.category_all)) },
+                    label = { Text(strings.categoryAll) },
                     modifier = Modifier.testTag("filter_all")
                 )
                 SubjectCategory.entries.forEach { category ->
@@ -323,7 +413,7 @@ fun SubjectsHomeScreen(
                         onClick = {
                             onCategorySelected(if (selectedCategory == category) null else category)
                         },
-                        label = { Text(category.label) },
+                        label = { Text(strings.categoryName(category)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = category.accentColor.copy(alpha = 0.16f),
                             selectedLabelColor = category.accentColor
@@ -348,16 +438,16 @@ fun SubjectsHomeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = stringResource(R.string.no_subjects_found),
+                            text = strings.noSubjectsFound,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = { onAskTeacherDirect(searchQuery) }) {
-                                Text("Ask AI: \"$searchQuery\"")
+                                Text(strings.askAiTeacher)
                             }
                             OutlinedButton(onClick = { onSearchInBrowser(searchQuery) }) {
-                                Text("Search Web")
+                                Text(strings.searchWeb)
                             }
                         }
                     }
@@ -401,17 +491,55 @@ fun SubjectsHomeScreen(
 }
 
 @Composable
+private fun HomeStatCard(
+    value: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = accent,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun SubjectGridCard(
     subject: AcademicSubject,
     isExplored: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val accent = subject.category.accentColor
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
@@ -430,7 +558,7 @@ private fun SubjectGridCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(accent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
@@ -458,6 +586,7 @@ private fun SubjectGridCard(
                     text = subject.name,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -480,9 +609,10 @@ private fun SubjectGridCard(
                     color = accent.copy(alpha = 0.10f)
                 ) {
                     Text(
-                        text = subject.category.label,
+                        text = strings.categoryName(subject.category),
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }

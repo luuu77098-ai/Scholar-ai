@@ -8,15 +8,23 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiTeacherRepository
+import com.example.data.AuthErrorCode
+import com.example.data.AuthResult
+import com.example.data.ExamHistoryRepository
+import com.example.data.LocalAuthRepository
 import com.example.data.StudyPreferencesRepository
 import com.example.data.SubjectCatalog
+import com.example.localization.AppLanguage
 import com.example.model.AcademicSubject
 import com.example.model.BookmarkItem
 import com.example.model.ChatMessage
+import com.example.model.ExamAttemptResult
+import com.example.model.ExamUiState
 import com.example.model.GradeLevel
 import com.example.model.MessageRole
 import com.example.model.QuizUiState
 import com.example.model.SearchEngine
+import com.example.model.StudentAccount
 import com.example.model.SubjectCategory
 import com.example.model.TeacherUiState
 import com.example.model.TeachingStyle
@@ -24,10 +32,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +48,7 @@ import java.util.UUID
 enum class MainTab(val route: String) {
     SUBJECTS("subjects"),
     TEACHER("teacher"),
+    EXAMS("exams"),
     BROWSER("browser")
 }
 
@@ -53,10 +65,37 @@ data class BrowserUiState(
     val pendingUrl: String? = null
 )
 
+sealed interface AccountUiState {
+    data object Loading : AccountUiState
+    data object SignedOut : AccountUiState
+    data class SignedIn(val account: StudentAccount) : AccountUiState
+}
+
 class ScholarViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = StudyPreferencesRepository(application.applicationContext)
+    private val authRepo = LocalAuthRepository(application.applicationContext)
+    private val examHistoryRepo = ExamHistoryRepository(application.applicationContext)
     private val aiRepo = AiTeacherRepository()
+
+    val accountUiState: StateFlow<AccountUiState> = authRepo.currentAccount
+        .map { account ->
+            if (account != null) AccountUiState.SignedIn(account) else AccountUiState.SignedOut
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountUiState.Loading)
+
+    val currentAccount: StateFlow<StudentAccount?> = accountUiState
+        .map { state -> (state as? AccountUiState.SignedIn)?.account }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _authBusy = MutableStateFlow(false)
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
+
+    private val _authErrorCode = MutableStateFlow<AuthErrorCode?>(null)
+    val authErrorCode: StateFlow<AuthErrorCode?> = _authErrorCode.asStateFlow()
+
+    val appLanguage: StateFlow<AppLanguage> = prefsRepo.appLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppLanguage.BENGALI)
 
     val searchEngine: StateFlow<SearchEngine> = prefsRepo.searchEngine
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchEngine.DUCKDUCKGO)
@@ -72,6 +111,14 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
 
     val exploredSubjects: StateFlow<Set<String>> = prefsRepo.exploredSubjects
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val examHistory: StateFlow<List<ExamAttemptResult>> = combine(
+        examHistoryRepo.observeAllResults(),
+        currentAccount
+    ) { allResults, account ->
+        val uid = account?.id ?: return@combine emptyList()
+        allResults.filter { it.studentId == uid }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // Navigation & Filtering
     private val _currentTab = MutableStateFlow(MainTab.SUBJECTS)
@@ -98,7 +145,7 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
             ChatMessage(
                 id = "welcome",
                 role = MessageRole.TEACHER,
-                text = "Welcome to **ScholarAI**! Pick any subject—from Calculus and Quantum Physics to World History or Spanish—and ask me anything, upload a problem photo, or switch to the **Browser** tab to research live sources.",
+                text = "Welcome to **ScholarAI**! Pick any subject—including **বাংলা**, **العربية**, **اردو**, **فارسی**, Calculus, or History—ask me anything, upload a problem photo, or take a timed **Exam**.",
                 subjectName = "All Subjects"
             )
         )
@@ -115,11 +162,66 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
     private val _quizUiState = MutableStateFlow<QuizUiState>(QuizUiState.Idle)
     val quizUiState: StateFlow<QuizUiState> = _quizUiState.asStateFlow()
 
+    // Exam State
+    private val _examUiState = MutableStateFlow<ExamUiState>(ExamUiState.Idle)
+    val examUiState: StateFlow<ExamUiState> = _examUiState.asStateFlow()
+
     // Browser State
     private val _browserUiState = MutableStateFlow(BrowserUiState())
     val browserUiState: StateFlow<BrowserUiState> = _browserUiState.asStateFlow()
 
     private var activeTeacherJob: Job? = null
+    private var examTimerJob: Job? = null
+    private var feedbackJob: Job? = null
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefsRepo.setAppLanguage(language) }
+    }
+
+    fun clearAuthError() {
+        _authErrorCode.value = null
+    }
+
+    fun signIn(name: String, password: String) {
+        _authBusy.value = true
+        _authErrorCode.value = null
+        viewModelScope.launch {
+            try {
+                when (val result = authRepo.signIn(name, password)) {
+                    is AuthResult.Success -> _authErrorCode.value = null
+                    is AuthResult.Failure -> _authErrorCode.value = result.code
+                }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun signUp(name: String, password: String, confirmPassword: String) {
+        _authBusy.value = true
+        _authErrorCode.value = null
+        viewModelScope.launch {
+            try {
+                when (val result = authRepo.signUp(name, password, confirmPassword)) {
+                    is AuthResult.Success -> _authErrorCode.value = null
+                    is AuthResult.Failure -> _authErrorCode.value = result.code
+                }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun signOut() {
+        examTimerJob?.cancel()
+        feedbackJob?.cancel()
+        _examUiState.value = ExamUiState.Idle
+        _quizUiState.value = QuizUiState.Idle
+        _detailSubject.value = null
+        viewModelScope.launch {
+            authRepo.signOut()
+        }
+    }
 
     fun selectTab(tab: MainTab) {
         _currentTab.value = tab
@@ -169,6 +271,7 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch { prefsRepo.markSubjectExplored(subject.id) }
         }
         _detailSubject.value = null
+        _examUiState.value = ExamUiState.Idle
         _currentTab.value = MainTab.TEACHER
         if (!prompt.isNullOrBlank()) {
             sendTeacherPrompt(prompt)
@@ -236,6 +339,7 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
                     subject = subject,
                     gradeLevel = gradeLevel.value,
                     style = _teachingStyle.value,
+                    appLanguage = appLanguage.value,
                     history = historySnapshot,
                     userPrompt = effectivePrompt,
                     attachedBitmap = image
@@ -259,10 +363,10 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("ScholarViewModel", "Teacher prompt failed", e)
+                Log.e("ScholarViewModel", "Teacher prompt failed [${AiTeacherRepository.describeCauseSummary(e)}]", e)
                 removeMessageById(assistantMsgId)
                 _teacherUiState.value = TeacherUiState.Error(
-                    e.localizedMessage ?: "Unable to reach the AI Teacher right now."
+                    AiTeacherRepository.describeError(e, "Unable to reach the AI Teacher right now.")
                 )
             }
         }
@@ -296,7 +400,8 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
                     pageTitle = title,
                     pageUrl = url,
                     pageText = extractedText.ifBlank { "Page title: $title at $url" },
-                    gradeLevel = gradeLevel.value
+                    gradeLevel = gradeLevel.value,
+                    appLanguage = appLanguage.value
                 ).collect { partial ->
                     _teacherUiState.value = TeacherUiState.Streaming
                     updateAssistantMessage(assistantMsgId, partial, isStreaming = true)
@@ -315,10 +420,10 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("ScholarViewModel", "Explain webpage failed", e)
+                Log.e("ScholarViewModel", "Explain webpage failed [${AiTeacherRepository.describeCauseSummary(e)}]", e)
                 removeMessageById(assistantMsgId)
                 _teacherUiState.value = TeacherUiState.Error(
-                    e.localizedMessage ?: "Unable to summarize webpage."
+                    AiTeacherRepository.describeError(e, "Unable to summarize webpage.")
                 )
             }
         }
@@ -348,7 +453,7 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             prefsRepo.markSubjectExplored(subject.id)
             try {
-                val questions = aiRepo.generateQuiz(subject, topic, gradeLevel.value)
+                val questions = aiRepo.generateQuiz(subject, topic, gradeLevel.value, appLanguage.value)
                 if (questions.isEmpty()) {
                     _quizUiState.value = QuizUiState.Error(subject, topic, "No quiz questions were generated.")
                 } else {
@@ -363,10 +468,11 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.e("ScholarViewModel", "Quiz generation failed [${AiTeacherRepository.describeCauseSummary(e)}]", e)
                 _quizUiState.value = QuizUiState.Error(
                     subject,
                     topic,
-                    e.localizedMessage ?: "Failed to generate quiz."
+                    AiTeacherRepository.describeError(e, "Failed to generate quiz.")
                 )
             }
         }
@@ -402,6 +508,202 @@ class ScholarViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissQuiz() {
         _quizUiState.value = QuizUiState.Idle
+    }
+
+    // Exam System & Result Feedback Operations
+    fun startExam(subject: AcademicSubject, topic: String, questionCount: Int, durationMinutes: Int) {
+        examTimerJob?.cancel()
+        feedbackJob?.cancel()
+        _detailSubject.value = null
+        _currentTab.value = MainTab.EXAMS
+        _examUiState.value = ExamUiState.Generating
+        viewModelScope.launch {
+            prefsRepo.markSubjectExplored(subject.id)
+            try {
+                val questions = aiRepo.generateExam(
+                    subject = subject,
+                    topic = topic,
+                    gradeLevel = gradeLevel.value,
+                    questionCount = questionCount,
+                    appLanguage = appLanguage.value
+                )
+                if (questions.isEmpty()) {
+                    _examUiState.value = ExamUiState.Error(
+                        subject, topic, questionCount, durationMinutes, "No exam questions were generated."
+                    )
+                } else {
+                    val totalSeconds = (durationMinutes.coerceAtLeast(0)) * 60
+                    _examUiState.value = ExamUiState.Active(
+                        subject = subject,
+                        topic = topic,
+                        gradeLevel = gradeLevel.value,
+                        questions = questions,
+                        durationSeconds = totalSeconds,
+                        remainingSeconds = totalSeconds
+                    )
+                    startExamTimerLoop()
+                }
+            } catch (e: TimeoutCancellationException) {
+                _examUiState.value = ExamUiState.Error(
+                    subject, topic, questionCount, durationMinutes, "Exam generation timed out. Please retry."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ScholarViewModel", "Exam generation failed [${AiTeacherRepository.describeCauseSummary(e)}]", e)
+                _examUiState.value = ExamUiState.Error(
+                    subject, topic, questionCount, durationMinutes,
+                    AiTeacherRepository.describeError(e, "Failed to generate exam.")
+                )
+            }
+        }
+    }
+
+    private fun startExamTimerLoop() {
+        examTimerJob?.cancel()
+        examTimerJob = viewModelScope.launch {
+            while (true) {
+                delay(1_000L)
+                val current = _examUiState.value as? ExamUiState.Active ?: break
+                val newElapsed = current.elapsedSeconds + 1
+                if (current.durationSeconds > 0) {
+                    val newRemaining = (current.remainingSeconds - 1).coerceAtLeast(0)
+                    _examUiState.value = current.copy(
+                        remainingSeconds = newRemaining,
+                        elapsedSeconds = newElapsed
+                    )
+                    if (newRemaining == 0) {
+                        submitExam()
+                        break
+                    }
+                } else {
+                    _examUiState.value = current.copy(elapsedSeconds = newElapsed)
+                }
+            }
+        }
+    }
+
+    fun selectExamAnswer(questionIndex: Int, optionIndex: Int) {
+        val current = _examUiState.value as? ExamUiState.Active ?: return
+        _examUiState.value = current.copy(
+            selectedAnswers = current.selectedAnswers + (questionIndex to optionIndex)
+        )
+    }
+
+    fun navigateExamQuestion(index: Int) {
+        val current = _examUiState.value as? ExamUiState.Active ?: return
+        val safe = index.coerceIn(0, (current.questions.size - 1).coerceAtLeast(0))
+        _examUiState.value = current.copy(currentIndex = safe)
+    }
+
+    fun toggleExamFlag(index: Int) {
+        val current = _examUiState.value as? ExamUiState.Active ?: return
+        val updated = if (current.flaggedIndices.contains(index)) {
+            current.flaggedIndices - index
+        } else {
+            current.flaggedIndices + index
+        }
+        _examUiState.value = current.copy(flaggedIndices = updated)
+    }
+
+    fun submitExam() {
+        val active = _examUiState.value as? ExamUiState.Active ?: return
+        examTimerJob?.cancel()
+        val studentId = currentAccount.value?.id.orEmpty()
+        val attempt = ExamAttemptResult(
+            id = UUID.randomUUID().toString(),
+            studentId = studentId,
+            subjectId = active.subject.id,
+            subjectName = active.subject.name,
+            topic = active.topic,
+            gradeLevel = active.gradeLevel,
+            languageCode = appLanguage.value.code,
+            questions = active.questions,
+            selectedAnswers = active.selectedAnswers,
+            durationSeconds = active.durationSeconds,
+            elapsedSeconds = active.elapsedSeconds,
+            completedAt = System.currentTimeMillis()
+        )
+        _examUiState.value = ExamUiState.Result(attempt = attempt, isGeneratingFeedback = true)
+        viewModelScope.launch {
+            examHistoryRepo.saveResult(attempt)
+            generateAiFeedbackInternal(attempt)
+        }
+    }
+
+    fun openPastExamResult(attempt: ExamAttemptResult) {
+        examTimerJob?.cancel()
+        feedbackJob?.cancel()
+        _examUiState.value = ExamUiState.Result(attempt = attempt)
+    }
+
+    fun generateAiFeedbackForCurrentResult() {
+        val current = _examUiState.value as? ExamUiState.Result ?: return
+        generateAiFeedbackInternal(current.attempt)
+    }
+
+    private fun generateAiFeedbackInternal(attempt: ExamAttemptResult) {
+        feedbackJob?.cancel()
+        _examUiState.update { state ->
+            if (state is ExamUiState.Result && state.attempt.id == attempt.id) {
+                state.copy(isGeneratingFeedback = true, feedbackError = null)
+            } else state
+        }
+        feedbackJob = viewModelScope.launch {
+            try {
+                var latest = ""
+                aiRepo.generateResultFeedback(attempt, appLanguage.value).collect { partial ->
+                    latest = partial
+                    _examUiState.update { state ->
+                        if (state is ExamUiState.Result && state.attempt.id == attempt.id) {
+                            state.copy(
+                                attempt = state.attempt.copy(aiFeedback = partial),
+                                isGeneratingFeedback = true,
+                                feedbackError = null
+                            )
+                        } else state
+                    }
+                }
+                if (latest.isNotBlank()) {
+                    examHistoryRepo.updateAiFeedback(attempt.id, latest)
+                }
+                _examUiState.update { state ->
+                    if (state is ExamUiState.Result && state.attempt.id == attempt.id) {
+                        state.copy(isGeneratingFeedback = false)
+                    } else state
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ScholarViewModel", "AI result feedback failed [${AiTeacherRepository.describeCauseSummary(e)}]", e)
+                _examUiState.update { state ->
+                    if (state is ExamUiState.Result && state.attempt.id == attempt.id) {
+                        state.copy(
+                            isGeneratingFeedback = false,
+                            feedbackError = AiTeacherRepository.describeError(e, "Unable to generate AI feedback.")
+                        )
+                    } else state
+                }
+            }
+        }
+    }
+
+    fun saveStudentFeedback(rating: Int, comment: String) {
+        val current = _examUiState.value as? ExamUiState.Result ?: return
+        val updatedAttempt = current.attempt.copy(
+            studentRating = rating.coerceIn(0, 5),
+            studentFeedbackComment = comment.trim()
+        )
+        _examUiState.value = current.copy(attempt = updatedAttempt)
+        viewModelScope.launch {
+            examHistoryRepo.updateStudentFeedback(updatedAttempt.id, updatedAttempt.studentRating, updatedAttempt.studentFeedbackComment)
+        }
+    }
+
+    fun dismissExam() {
+        examTimerJob?.cancel()
+        feedbackJob?.cancel()
+        _examUiState.value = ExamUiState.Idle
     }
 
     // In-App Browser & Search Engine Operations

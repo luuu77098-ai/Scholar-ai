@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.localization.LocalAppStrings
 import com.example.model.AcademicSubject
 import com.example.model.QuizUiState
 
@@ -67,12 +69,14 @@ fun QuizScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
+    val strings = LocalAppStrings.current
+    val isDark = isSystemInDarkTheme()
 
     val titleText = when (quizState) {
-        is QuizUiState.Active -> "${quizState.subject.name} Quiz"
-        is QuizUiState.Completed -> "Quiz Complete"
-        is QuizUiState.Error -> "${quizState.subject.name} Quiz"
-        else -> "Generating Quiz"
+        is QuizUiState.Active -> "${quizState.subject.name} • ${strings.quizAction}"
+        is QuizUiState.Completed -> strings.resultTitle
+        is QuizUiState.Error -> "${quizState.subject.name} • ${strings.quizAction}"
+        else -> strings.quizAction
     }
 
     Scaffold(
@@ -114,7 +118,7 @@ fun QuizScreen(
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            text = "Preparing custom practice questions…",
+                            text = strings.generatingExam,
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -131,7 +135,7 @@ fun QuizScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Couldn't generate quiz",
+                                text = strings.quizAction,
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
@@ -141,19 +145,20 @@ fun QuizScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(onClick = onDismiss) {
-                                    Text("Back")
+                                    Text(strings.back)
                                 }
                                 Button(onClick = { onRetryQuiz(quizState.subject, quizState.topic) }) {
-                                    Text(stringResource(R.string.retry))
+                                    Text(strings.retry)
                                 }
                             }
                         }
                     }
                 }
                 is QuizUiState.Active -> {
-                    val question = quizState.questions[quizState.currentIndex]
-                    val selectedIdx = quizState.selectedAnswers[quizState.currentIndex]
                     val total = quizState.questions.size
+                    val safeIndex = quizState.currentIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+                    val question = quizState.questions.getOrNull(safeIndex) ?: return@Box
+                    val selectedIdx = quizState.selectedAnswers[safeIndex]
 
                     Column(
                         modifier = Modifier
@@ -172,14 +177,14 @@ fun QuizScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Question ${quizState.currentIndex + 1} of $total",
+                                text = "${strings.questionLabel} ${safeIndex + 1} ${strings.ofLabel} $total",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         LinearProgressIndicator(
-                            progress = { (quizState.currentIndex + 1).toFloat() / total.toFloat() },
+                            progress = { (safeIndex + 1).toFloat() / total.coerceAtLeast(1).toFloat() },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
@@ -203,21 +208,27 @@ fun QuizScreen(
                             val isCorrectOption = idx == question.correctIndex
                             val answered = selectedIdx != null
 
+                            val correctBg = if (isDark) Color(0xFF143824) else Color(0xFFD8F3DC)
+                            val correctBorder = if (isDark) Color(0xFF7BE8A6) else Color(0xFF1B7A43)
+                            val correctText = if (isDark) Color(0xFFB7F4CD) else Color(0xFF0E3F22)
+                            val wrongBg = if (isDark) Color(0xFF4A1816) else Color(0xFFFFDAD6)
+                            val wrongText = if (isDark) Color(0xFFFFDAD6) else Color(0xFF5A1111)
+
                             val containerColor = when {
                                 !answered -> MaterialTheme.colorScheme.surface
-                                isCorrectOption -> Color(0xFFD8F3DC)
-                                isSelected -> Color(0xFFFFDAD6)
+                                isCorrectOption -> correctBg
+                                isSelected -> wrongBg
                                 else -> MaterialTheme.colorScheme.surface
                             }
                             val borderColor = when {
                                 !answered -> MaterialTheme.colorScheme.outline
-                                isCorrectOption -> Color(0xFF1B7A43)
+                                isCorrectOption -> correctBorder
                                 isSelected -> MaterialTheme.colorScheme.error
                                 else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
                             }
                             val textColor = when {
-                                answered && isCorrectOption -> Color(0xFF0E3F22)
-                                answered && isSelected -> Color(0xFF5A1111)
+                                answered && isCorrectOption -> correctText
+                                answered && isSelected -> wrongText
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
 
@@ -251,13 +262,13 @@ fun QuizScreen(
                                     if (answered && isCorrectOption) {
                                         Icon(
                                             imageVector = Icons.Outlined.CheckCircle,
-                                            contentDescription = "Correct",
-                                            tint = Color(0xFF1B7A43)
+                                            contentDescription = strings.correctLabel,
+                                            tint = if (isDark) Color(0xFF7BE8A6) else Color(0xFF1B7A43)
                                         )
                                     } else if (answered && isSelected) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Incorrect",
+                                            contentDescription = strings.wrongLabel,
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -278,7 +289,7 @@ fun QuizScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Teacher's Explanation",
+                                        text = strings.aiFeedbackTitle,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -299,7 +310,7 @@ fun QuizScreen(
                                     .testTag("quiz_next_button")
                             ) {
                                 Text(
-                                    if (quizState.currentIndex == total - 1) "See Results" else "Next Question"
+                                    if (safeIndex == total - 1) strings.resultTitle else strings.nextLabel
                                 )
                             }
                         }
@@ -335,7 +346,7 @@ fun QuizScreen(
                         }
 
                         Text(
-                            text = "You scored $correctCount / $total",
+                            text = "$correctCount / $total (${strings.correctLabel})",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -356,7 +367,7 @@ fun QuizScreen(
                         ) {
                             Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Review & Go Deeper with AI Teacher")
+                            Text(strings.explainMistakesAi)
                         }
 
                         OutlinedButton(
@@ -365,14 +376,14 @@ fun QuizScreen(
                         ) {
                             Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Research ${quizState.topic} in Browser")
+                            Text(strings.researchInBrowser)
                         }
 
                         OutlinedButton(
                             onClick = onDismiss,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Back to Subjects")
+                            Text(strings.back)
                         }
                     }
                 }

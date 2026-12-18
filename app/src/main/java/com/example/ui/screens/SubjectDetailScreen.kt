@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Quiz
@@ -48,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.localization.LocalAppStrings
 import com.example.model.AcademicSubject
 import com.example.ui.components.subjectIconFor
 
@@ -58,12 +60,14 @@ fun SubjectDetailScreen(
     onBack: () -> Unit,
     onLearnWithAi: (AcademicSubject, String) -> Unit,
     onStartQuiz: (AcademicSubject, String) -> Unit,
+    onStartExam: (AcademicSubject, String) -> Unit,
     onSearchTopicInBrowser: (String) -> Unit,
     onOpenResearchSite: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
+    val strings = LocalAppStrings.current
     val accent = subject.category.accentColor
 
     Scaffold(
@@ -131,7 +135,7 @@ fun SubjectDetailScreen(
                                     color = accent.copy(alpha = 0.12f)
                                 ) {
                                     Text(
-                                        text = subject.category.label,
+                                        text = strings.categoryName(subject.category),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = accent,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -166,7 +170,7 @@ fun SubjectDetailScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.learn_with_ai))
+                                Text(strings.learnWithAi, maxLines = 1)
                             }
 
                             OutlinedButton(
@@ -181,7 +185,7 @@ fun SubjectDetailScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Search Web")
+                                Text(strings.searchWeb, maxLines = 1)
                             }
                         }
                     }
@@ -191,7 +195,7 @@ fun SubjectDetailScreen(
             // Core Topics Section
             item {
                 Text(
-                    text = "Core Topics",
+                    text = strings.coreTopics,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -215,50 +219,64 @@ fun SubjectDetailScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             FilledTonalButton(
                                 onClick = {
                                     onLearnWithAi(subject, "Teach me about $topic in ${subject.name}.")
                                 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.AutoAwesome,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Teach", style = MaterialTheme.typography.labelMedium)
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.teachAction, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
 
                             FilledTonalButton(
                                 onClick = { onStartQuiz(subject, topic) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Quiz,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Quiz", style = MaterialTheme.typography.labelMedium)
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.quizAction, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+
+                            FilledTonalButton(
+                                onClick = { onStartExam(subject, topic) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Assignment,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.examAction, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
 
                             OutlinedButton(
                                 onClick = { onSearchTopicInBrowser("${subject.name} $topic") },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.TravelExplore,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Web", style = MaterialTheme.typography.labelMedium)
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.webAction, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
                     }
@@ -268,7 +286,7 @@ fun SubjectDetailScreen(
             // Starter Questions
             item {
                 Text(
-                    text = "Ask the AI Teacher",
+                    text = strings.askTheTeacher,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -307,7 +325,7 @@ fun SubjectDetailScreen(
             // Curated In-App Browser Sources
             item {
                 Text(
-                    text = "Curated Research Sources",
+                    text = strings.researchSources,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )

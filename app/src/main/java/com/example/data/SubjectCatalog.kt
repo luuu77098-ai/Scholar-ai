@@ -330,6 +330,57 @@ object SubjectCatalog {
                 AcademicSite("Merriam-Webster", "Dictionary & usage notes", "https://www.merriam-webster.com")
             )
         ),
+        AcademicSubject(
+            id = "bengali_language",
+            name = "Bengali (বাংলা)",
+            tagline = "বর্ণমালা, ব্যাকরণ, সাহিত্য, রচনা ও শুদ্ধ উচ্চারণ",
+            category = SubjectCategory.LANGUAGES,
+            iconType = SubjectIconType.LANGUAGE_BENGALI,
+            topics = listOf("স্বরবর্ণ ও ব্যঞ্জনবর্ণ", "বাংলা ব্যাকরণ ও সমাস", "সন্ধি ও কারক", "রবীন্দ্র ও নজরুল সাহিত্য", "প্রবন্ধ ও চিঠিপত্র রচনা"),
+            starterQuestions = listOf(
+                "সন্ধি ও সমাসের মধ্যে মূল পার্থক্য উদাহরণসহ সহজভাবে বোঝাও",
+                "বাংলা কারক ও বিভক্তি নির্ণয়ের সহজ কৌশল শেখাও",
+                "একটি ভালো বাংলা প্রবন্ধ লেখার ধাপগুলো কী কী?"
+            ),
+            researchSites = listOf(
+                AcademicSite("বাংলা উইকিপিডিয়া", "বাংলা জ্ঞানকোষ ও সাহিত্য তথ্য", "https://bn.wikipedia.org"),
+                AcademicSite("বাংলাদেশ জাতীয় তথ্য বাতায়ন", "ভাষা ও সংস্কৃতি সম্পদ", "https://bangladesh.gov.bd")
+            )
+        ),
+        AcademicSubject(
+            id = "urdu_language",
+            name = "Urdu (اردو)",
+            tagline = "حروف تہجی، قواعد، غزل، نثر اور شستہ تحریر",
+            category = SubjectCategory.LANGUAGES,
+            iconType = SubjectIconType.LANGUAGE_URDU,
+            topics = listOf("حروف تہجی اور اعراب", "اردو قواعد و انشا", "اسماء اور افعال", "غزل اور نظم کی تشریح", "غالب و اقبال کا ادب"),
+            starterQuestions = listOf(
+                "اردو میں مذکر اور مؤنث پہچاننے کے بنیادی اصول سکھائیں",
+                "غزل اور نظم کے درمیان بنیادی فرق مثالوں سے سمجھائیں",
+                "علامہ اقبال اور مرزا غالب کے اسلوب کا تعارف کروائیں"
+            ),
+            researchSites = listOf(
+                AcademicSite("Rekhta Urdu", "Urdu poetry, dictionary & prose", "https://www.rekhta.org"),
+                AcademicSite("اردو ویکیپیڈیا", "Urdu encyclopedia & literature", "https://ur.wikipedia.org")
+            )
+        ),
+        AcademicSubject(
+            id = "persian_language",
+            name = "Persian (فارسی)",
+            tagline = "الفبا، دستور زبان، گلستان سعدی، شعر و مکالمه روزمره",
+            category = SubjectCategory.LANGUAGES,
+            iconType = SubjectIconType.LANGUAGE_PERSIAN,
+            topics = listOf("الفبا و تلفظ فارسی", "ساختار جمله و افعال", "اضافه و صفات", "شعر حافظ، سعدی و مولانا", "نگارش و مکالمه روزمره"),
+            starterQuestions = listOf(
+                "قواعد کسره اضافه در زبان فارسی را با مثال آموزش بده",
+                "تفاوت زمان حال ساده و ماضی در فارسی چیست؟",
+                "گزیده‌ای از گلستان سعدی و دیوان حافظ را شرح بده"
+            ),
+            researchSites = listOf(
+                AcademicSite("ویکی‌پدیای فارسی", "دانشنامه آزاد فارسی", "https://fa.wikipedia.org"),
+                AcademicSite("گنجور", "آرشیو کامل شعر کلاسیک فارسی", "https://ganjoor.net")
+            )
+        ),
 
         // Arts & Practical Skills
         AcademicSubject(

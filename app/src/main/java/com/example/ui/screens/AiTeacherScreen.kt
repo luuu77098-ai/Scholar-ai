@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SubjectCatalog
 import com.example.export.StudyNotesExporter
+import com.example.localization.LocalAppStrings
 import com.example.model.AcademicSubject
 import com.example.model.ChatMessage
 import com.example.model.GradeLevel
@@ -94,6 +95,7 @@ fun AiTeacherScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     var showSubjectPicker by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -188,12 +190,12 @@ fun AiTeacherScreen(
                         )
                         Column {
                             Text(
-                                text = "ScholarAI Teacher",
+                                text = strings.teacherTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = gradeLevel.shortLabel + " • " + teachingStyle.label,
+                                text = "${strings.gradeShortName(gradeLevel)} • ${strings.styleName(teachingStyle)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -216,7 +218,7 @@ fun AiTeacherScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = activeSubject?.name ?: "All Subjects",
+                                    text = activeSubject?.name ?: strings.allSubjectsLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1
@@ -247,7 +249,7 @@ fun AiTeacherScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "New study session"
+                                contentDescription = strings.newChat
                             )
                         }
                     }
@@ -264,7 +266,7 @@ fun AiTeacherScreen(
                         FilterChip(
                             selected = teachingStyle == style,
                             onClick = { onSelectTeachingStyle(style) },
-                            label = { Text(style.label, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(strings.styleName(style), style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
@@ -347,7 +349,7 @@ fun AiTeacherScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text("Research in Browser") }
+                            label = { Text(strings.researchInBrowser) }
                         )
 
                         if (activeSubject != null) {
@@ -365,7 +367,7 @@ fun AiTeacherScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                label = { Text("Quiz Me") }
+                                label = { Text(strings.quizMe) }
                             )
                         }
                     }
@@ -388,11 +390,11 @@ fun AiTeacherScreen(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text(stringResource(R.string.export_notes_title)) },
+            title = { Text(strings.exportNotesTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = stringResource(R.string.export_notes_subtitle),
+                        text = strings.exportNotesSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -413,7 +415,7 @@ fun AiTeacherScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.export_as_pdf))
+                        Text(strings.exportAsPdf)
                     }
                     OutlinedButton(
                         onClick = {
@@ -432,13 +434,13 @@ fun AiTeacherScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.export_as_text))
+                        Text(strings.exportAsText)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showExportDialog = false }) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         )
@@ -451,9 +453,10 @@ private fun SubjectPickerDialog(
     onSelect: (AcademicSubject?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose Subject") },
+        title = { Text(strings.selectSubject) },
         text = {
             LazyColumn(
                 modifier = Modifier
@@ -463,8 +466,8 @@ private fun SubjectPickerDialog(
             ) {
                 item {
                     ListItemRow(
-                        title = "All Subjects (General Tutor)",
-                        subtitle = "Interdisciplinary questions & research",
+                        title = strings.allSubjectsLabel,
+                        subtitle = strings.heroSubtitle,
                         selected = activeSubject == null,
                         onClick = { onSelect(null) }
                     )
@@ -499,7 +502,7 @@ private fun SubjectPickerDialog(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = subject.category.label,
+                                text = strings.categoryName(subject.category),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -510,7 +513,7 @@ private fun SubjectPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(strings.close)
             }
         }
     )

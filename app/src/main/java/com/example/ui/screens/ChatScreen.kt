@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.localization.LocalAppStrings
 import com.example.model.ChatMessage
 import com.example.model.MessageRole
 import com.example.model.TeacherUiState
@@ -117,7 +118,7 @@ fun ChatScreen(
     uiState: TeacherUiState,
     onSendQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
-    queryPlaceholder: String = stringResource(R.string.teacher_input_hint),
+    queryPlaceholder: String = LocalAppStrings.current.teacherInputHint,
     starterPrompts: List<String> = emptyList(),
     starterPromptsTitle: String? = null,
     attachedBitmap: Bitmap? = null,
@@ -172,7 +173,7 @@ fun ChatScreen(
                             onClick = { onRetryLastQuery(lastFailedQuery) },
                             modifier = Modifier.testTag("chat_retry_button")
                         ) {
-                            Text(stringResource(R.string.retry))
+                            Text(LocalAppStrings.current.retry)
                         }
                     }
                     if (onDismissError != null) {

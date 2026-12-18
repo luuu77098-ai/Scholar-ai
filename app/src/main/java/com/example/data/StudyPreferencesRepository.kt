@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.localization.AppLanguage
 import com.example.model.BookmarkItem
 import com.example.model.GradeLevel
 import com.example.model.SearchEngine
@@ -21,6 +22,7 @@ class StudyPreferencesRepository(private val context: Context) {
     private object Keys {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val GRADE_LEVEL = stringPreferencesKey("grade_level")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val BOOKMARKS_JSON = stringPreferencesKey("bookmarks_json")
         val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
         val EXPLORED_SUBJECTS_JSON = stringPreferencesKey("explored_subjects_json")
@@ -34,6 +36,11 @@ class StudyPreferencesRepository(private val context: Context) {
     val gradeLevel: Flow<GradeLevel> = context.studyDataStore.data.map { prefs ->
         val raw = prefs[Keys.GRADE_LEVEL]
         GradeLevel.entries.firstOrNull { it.name == raw } ?: GradeLevel.HIGH_SCHOOL
+    }
+
+    val appLanguage: Flow<AppLanguage> = context.studyDataStore.data.map { prefs ->
+        val raw = prefs[Keys.APP_LANGUAGE]
+        AppLanguage.entries.firstOrNull { it.code == raw || it.name == raw } ?: AppLanguage.BENGALI
     }
 
     val bookmarks: Flow<List<BookmarkItem>> = context.studyDataStore.data.map { prefs ->
@@ -57,6 +64,12 @@ class StudyPreferencesRepository(private val context: Context) {
     suspend fun setGradeLevel(level: GradeLevel) {
         context.studyDataStore.edit { prefs ->
             prefs[Keys.GRADE_LEVEL] = level.name
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.studyDataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.code
         }
     }
 

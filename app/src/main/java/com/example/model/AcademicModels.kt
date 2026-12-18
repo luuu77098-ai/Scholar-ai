@@ -33,6 +33,9 @@ enum class SubjectIconType {
     LANGUAGE_FRENCH,
     LANGUAGE_MANDARIN,
     LANGUAGE_JAPANESE,
+    LANGUAGE_BENGALI,
+    LANGUAGE_URDU,
+    LANGUAGE_PERSIAN,
     ENGLISH_RHETORIC,
     ARABIC_LANGUAGE,
     ARABIC_GRAMMAR,
@@ -190,3 +193,86 @@ sealed interface QuizUiState {
         val message: String
     ) : QuizUiState
 }
+
+data class StudentAccount(
+    val id: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val initials: String
+        get() = name.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "S" }
+}
+
+data class ExamAttemptResult(
+    val id: String,
+    val studentId: String,
+    val subjectId: String,
+    val subjectName: String,
+    val topic: String,
+    val gradeLevel: GradeLevel,
+    val languageCode: String,
+    val questions: List<QuizQuestion>,
+    val selectedAnswers: Map<Int, Int>,
+    val durationSeconds: Int,
+    val elapsedSeconds: Int,
+    val completedAt: Long,
+    val aiFeedback: String = "",
+    val studentRating: Int = 0,
+    val studentFeedbackComment: String = ""
+) {
+    val totalCount: Int get() = questions.size
+    val correctCount: Int
+        get() = questions.indices.count { i -> selectedAnswers[i] == questions[i].correctIndex }
+    val skippedCount: Int
+        get() = questions.indices.count { i -> !selectedAnswers.containsKey(i) }
+    val wrongCount: Int
+        get() = (totalCount - correctCount - skippedCount).coerceAtLeast(0)
+    val percentage: Int
+        get() = if (totalCount == 0) 0 else ((correctCount * 100f) / totalCount).toInt()
+    val letterGrade: String
+        get() = when {
+            percentage >= 90 -> "A+"
+            percentage >= 80 -> "A"
+            percentage >= 70 -> "A-"
+            percentage >= 60 -> "B"
+            percentage >= 50 -> "C"
+            percentage >= 40 -> "D"
+            else -> "F"
+        }
+}
+
+sealed interface ExamUiState {
+    data object Idle : ExamUiState
+    data object Generating : ExamUiState
+    data class Active(
+        val subject: AcademicSubject,
+        val topic: String,
+        val gradeLevel: GradeLevel,
+        val questions: List<QuizQuestion>,
+        val durationSeconds: Int,
+        val remainingSeconds: Int,
+        val elapsedSeconds: Int = 0,
+        val currentIndex: Int = 0,
+        val selectedAnswers: Map<Int, Int> = emptyMap(),
+        val flaggedIndices: Set<Int> = emptySet()
+    ) : ExamUiState
+    data class Result(
+        val attempt: ExamAttemptResult,
+        val isGeneratingFeedback: Boolean = false,
+        val feedbackError: String? = null
+    ) : ExamUiState
+    data class Error(
+        val subject: AcademicSubject,
+        val topic: String,
+        val questionCount: Int,
+        val durationMinutes: Int,
+        val message: String
+    ) : ExamUiState
+}
+

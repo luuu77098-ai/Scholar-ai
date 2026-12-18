@@ -65,6 +65,9 @@ fun subjectIconFor(type: SubjectIconType): ImageVector = when (type) {
     SubjectIconType.LANGUAGE_FRENCH,
     SubjectIconType.LANGUAGE_MANDARIN,
     SubjectIconType.LANGUAGE_JAPANESE,
+    SubjectIconType.LANGUAGE_BENGALI,
+    SubjectIconType.LANGUAGE_URDU,
+    SubjectIconType.LANGUAGE_PERSIAN,
     SubjectIconType.ARABIC_LANGUAGE -> Icons.Outlined.Translate
     SubjectIconType.ENGLISH_RHETORIC,
     SubjectIconType.ARABIC_GRAMMAR -> Icons.Outlined.EditNote
